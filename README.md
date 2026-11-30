@@ -5,7 +5,7 @@
 ## 从测试到生产
 
 1. 安装 Python 3.10+，在本仓运行 `python -m pip install .`。从管理员处取得写配置和只读配置。两个文件均使用 [config.example.json](config.example.json) 的结构。将 `DATAINFRA_CONFIG` 和 `DATAINFRA_READER_CONFIG` 分别指向两个文件的绝对路径，也可在运行目录使用 `DBInfo.json` 和 `DBInfo_readonly.json`。请在本地保管凭据。
-2. 运行 `python create_version.py`，选择 `test_env`、已有步骤、版本号和可选备注，逐个输入结果列名，按编号选择要保存的数据类型，再填写可选注释。菜单为每种类型提供中文用途和例子。列名留空结束，可创建只有完成状态的版本。脚本先保存 `versions/s_<step>_v_<version>.json`，再向选定环境应用定义。数据库若报错会整笔回滚，清单可用于重试。
+2. 运行 `python create_version.py`，选择 `test_env`、已有步骤、版本号和可选备注，逐个输入结果列名，按编号选择要保存的数据类型，再填写可选注释。菜单为每种类型提供中文用途和例子。列名留空结束，可创建只有完成状态的版本。创建成功后，版本定义保存在 `versions/s_<step>_v_<version>.json`。输入校验、建列、清单导出或数据库提交失败时，脚本回滚本次数据库改动，并清理本次新建的清单。已有同名文件会保留。
 3. 运行 `python generate_sdk.py versions/<清单名>.json`。终端会打印生成的包目录，将此目录交给业务方。运行 `python -m pip install <包目录>`，按包内 README 的实际模块名导入 `Client`。生成包独立运行，仅依赖 psycopg2。
 4. 测试通过后运行 `python apply_version.py versions/<清单名>.json`，选择 `production_env`。目标库中须已有同名步骤。完全相同的定义可以重复应用，元数据或实际列定义冲突会报错。应用只复制版本定义，测试结果保留在测试库。业务显式指定环境，同一份生成包可以用于两个环境。
 

@@ -10,7 +10,7 @@ import psycopg2
 from .config import ENVIRONMENTS, settings
 from .definition import Column, Version
 from .generator import generate
-from .versions import apply
+from .versions import apply, apply_in_transaction
 
 RESULT_TYPES = {
     "text": "文本，例如文件路径、任务名称",
@@ -60,23 +60,41 @@ def prompt_version(conn):
     return Version(step, number, note, tuple(columns))
 
 
-def export(version, directory):
-    directory.mkdir(parents=True, exist_ok=True)
+def create_and_export(conn, version, directory):
+    import fcntl  # Directory locking on the Linux processing servers.
+
     path = directory / f"{version.key}.json"
-    # Publish a complete file without replacing a different definition.
-    with NamedTemporaryFile("w", dir=directory, encoding="utf-8", delete=False) as f:
-        temp = Path(f.name)
-        try:
-            f.write(version.dumps())
-            f.flush()
-            try:
-                os.link(temp, path)
-            except FileExistsError:
+    directory.mkdir(parents=True, exist_ok=True)
+    # Two environments can share an output directory. Hold the directory lock
+    # until the commit or cleanup so a concurrent run cannot adopt a failed export.
+    dir_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    staged_stat = None
+    try:
+        fcntl.flock(dir_fd, fcntl.LOCK_EX)
+        with conn, conn.cursor() as cur:
+            created = apply_in_transaction(cur, version)
+            if path.exists():
                 if Version.load(path) != version:
                     raise ValueError(f"{path} 已有不同定义，请核对或另选输出目录")
-        finally:
-            temp.unlink()
-    return path
+            else:
+                with NamedTemporaryFile("w", dir=directory, encoding="utf-8") as f:
+                    f.write(version.dumps())
+                    f.flush()
+                    os.fsync(f.fileno())
+                    staged_stat = os.fstat(f.fileno())
+                    os.link(f.name, path)
+        return created, path
+    except BaseException:
+        # A deferred database constraint can still fail at COMMIT after linking.
+        if staged_stat is not None:
+            try:
+                if os.path.samestat(staged_stat, path.lstat()):
+                    path.unlink()
+            except FileNotFoundError:
+                pass
+        raise
+    finally:
+        os.close(dir_fd)
 
 
 def run(command):
@@ -101,9 +119,10 @@ def run(command):
         with closing(psycopg2.connect(**settings(env, args.config))) as conn:
             if command == "create":
                 version = prompt_version(conn)
-                path = export(version, args.output)
+                created, path = create_and_export(conn, version, args.output)
                 print(f"版本定义已保存：{path}")
-            created = apply(conn, version)
+            else:
+                created = apply(conn, version)
             print(
                 f"{env} 版本 {version.key} "
                 + ("已创建。" if created else "已存在，定义一致。")

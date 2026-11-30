@@ -13,11 +13,13 @@ import unittest
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import ExitStack, closing
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
 import psycopg2
 from psycopg2 import sql
 
+from datainfra_sdk.cli import create_and_export
 from datainfra_sdk.config import settings
 from datainfra_sdk.definition import Column, Version
 
@@ -134,6 +136,94 @@ class PipelineTests(unittest.TestCase):
                 [(ep, robot, path, i) for i, ep in enumerate(episodes)],
             )
         return robot, path
+
+    def test_create_failures_roll_back_files_and_database(self):
+        output = self.work / "failed_versions"
+        output.mkdir()
+        number = "rollback"
+        key = f"s_quality_v_{number}"
+        path = output / f"{key}.json"
+        stdin = f"test_env\nquality\n{number}\nnote\nscore\n4\n\n\n"
+
+        def check_rollback(existing=None):
+            if existing is None:
+                self.assertEqual(list(output.iterdir()), [])
+            else:
+                self.assertEqual(list(output.iterdir()), [path])
+                self.assertEqual(path.read_bytes(), existing)
+            with closing(psycopg2.connect(**self.admin)) as conn, conn.cursor() as cur:
+                cur.execute("SELECT 1 FROM version_info WHERE version_key=%s", (key,))
+                self.assertEqual(cur.fetchall(), [])
+                cur.execute("SELECT 1 FROM column_info WHERE version_no=%s", (number,))
+                self.assertEqual(cur.fetchall(), [])
+                cur.execute(
+                    """
+                    SELECT 1 FROM information_schema.columns WHERE table_schema='public'
+                    AND table_name IN ('status','status_statistic','data') AND column_name=ANY(%s)
+                """,
+                    ([key, key + "_c_score"],),
+                )
+                self.assertEqual(cur.fetchall(), [])
+
+        def expect_failure(user_input, error, existing=None):
+            with self.assertRaises(subprocess.CalledProcessError) as result:
+                self.cli(
+                    "create_version.py",
+                    "--config",
+                    self.cfg,
+                    "--output",
+                    output,
+                    stdin=user_input,
+                )
+            self.assertIn(error, result.exception.stderr)
+            check_rollback(existing)
+
+        version = Version(
+            "quality", number, "note", (Column("score", "double precision"),)
+        )
+        with (
+            closing(psycopg2.connect(**self.admin)) as conn,
+            patch("datainfra_sdk.cli.os.link", side_effect=OSError("export failed")),
+            self.assertRaisesRegex(OSError, "export failed"),
+        ):
+            create_and_export(conn, version, output)
+        check_rollback()
+        expect_failure(stdin.replace("score", "bad name"), "名称")
+        expect_failure(stdin.split("score")[0], "已取消")
+        # Output collision after successful DDL must roll the DDL back.
+        original = b'{"format": 1, "step_key": "quality", "version_no": "other", "version_note": null, "columns": []}'
+        path.write_bytes(original)
+        expect_failure(stdin, "已有不同定义", original)
+        path.unlink()
+
+        with (
+            closing(psycopg2.connect(**self.admin)) as conn,
+            conn,
+            conn.cursor() as cur,
+        ):
+            cur.execute(
+                "ALTER TABLE column_info ADD CONSTRAINT reject_score "
+                "CHECK (version_no <> 'rollback')"
+            )
+        expect_failure(stdin, "reject_score")
+        with (
+            closing(psycopg2.connect(**self.admin)) as conn,
+            conn,
+            conn.cursor() as cur,
+        ):
+            cur.execute("ALTER TABLE column_info DROP CONSTRAINT reject_score")
+            # The final link succeeds before this constraint rejects COMMIT.
+            cur.execute("""
+                CREATE FUNCTION reject_rollback() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN RAISE EXCEPTION 'deferred test failure'; END $$;
+                CREATE CONSTRAINT TRIGGER reject_rollback AFTER INSERT ON version_info
+                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.version_no='rollback')
+                EXECUTE FUNCTION reject_rollback();
+            """)
+        expect_failure(stdin, "deferred test failure")
+        existing = version.dumps().encode()
+        path.write_bytes(existing)
+        expect_failure(stdin, "deferred test failure", existing)
 
     def test_end_to_end(self):
         output = self.cli(
