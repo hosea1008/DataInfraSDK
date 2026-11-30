@@ -136,13 +136,19 @@ class PipelineTests(unittest.TestCase):
         return robot, path
 
     def test_end_to_end(self):
-        self.cli(
+        output = self.cli(
             "create_version.py",
             "--config",
             self.cfg,
-            stdin="test_env\nquality\nrc-1\nquality run\nscore\nfloat8\nscore\ntag\njsonb\n\n\n",
+            stdin="test_env\nquality\nrc-1\nquality run\nscore\n99\n4\nscore\ntag\n5\n\n\n",
         )
         manifest = self.work / "versions/s_quality_v_rc-1.json"
+        self.assertIn("无效选择", output)
+        self.assertIn("小数，例如评分、阈值、时长（double precision）", output)
+        self.assertEqual(
+            [c.type for c in Version.load(manifest).columns],
+            ["double precision", "jsonb"],
+        )
         for env in ("test_env", "production_env", "production_env"):
             self.cli(
                 "apply_version.py", manifest, "--config", self.cfg, stdin=env + "\n"

@@ -12,19 +12,34 @@ from .definition import Column, Version
 from .generator import generate
 from .versions import apply
 
+RESULT_TYPES = {
+    "text": "文本，例如文件路径、任务名称",
+    "boolean": "是或否，例如是否检测到物体",
+    "integer": "整数，例如帧数、物体数量",
+    "double precision": "小数，例如评分、阈值、时长",
+    "jsonb": "列表或结构化记录，例如坐标列表、标注结果",
+    "bigint": "大整数，例如可能超过 21 亿的计数",
+    "numeric": "精确小数，例如需要精确到分的金额",
+    "real": "单精度小数，例如要以 32 位浮点数保存的测量值",
+    "uuid": "唯一标识符，例如关联的 episode UUID",
+    "timestamp with time zone": "日期和时间，例如带时区的采集时间",
+}
 
-def select(prompt, values):
+
+def select(prompt, values, *, descriptions=None):
     if not values:
         raise ValueError("没有可以选择的项")
     print(prompt)
-    for i, value in enumerate(values, 1):
-        print(f"  {i}. {value}")
+    numbered = {str(i): value for i, value in enumerate(values, 1)}
+    for number, value in numbered.items():
+        label = f"{descriptions[value]}（{value}）" if descriptions else value
+        print(f"  {number}. {label}")
     while True:
-        answer = input("输入名称或序号：").strip()
-        if answer in values:
+        answer = input("输入序号：" if descriptions else "输入名称或序号：").strip()
+        if not descriptions and answer in values:
             return answer
-        if answer in {str(n) for n in range(1, len(values) + 1)}:
-            return values[int(answer) - 1]
+        if answer in numbered:
+            return numbered[answer]
         print("无效选择，请重新输入。")
 
 
@@ -37,7 +52,9 @@ def prompt_version(conn):
     note = input("版本备注（可留空）：").strip() or None
     columns = []
     while name := input("结果列名（留空结束添加）：").strip():
-        dtype = input("PostgreSQL 类型（例如 text、bool、float8、jsonb）：").strip()
+        dtype = select(
+            f"「{name}」要保存哪种数据？", RESULT_TYPES, descriptions=RESULT_TYPES
+        )
         comment = input("列注释（可留空）：").strip()
         columns.append(Column(name, dtype, comment or None))
     return Version(step, number, note, tuple(columns))
