@@ -32,7 +32,7 @@ CREATE TABLE column_info(column_key text,column_name text,step_key text,version_
                          column_note text,create_time timestamptz default now());
 CREATE TABLE status(lerobot_uuid uuid,lerobot_path text,dataset_name text,register_finish bool);
 CREATE TABLE lerobot_episode(lerobot_uuid uuid,episode_count int,episodes_uuid_list jsonb);
-CREATE TABLE data(episode_uuid uuid,lerobot_uuid uuid,lerobot_path text,in_lerobot_episode_id bigint);
+CREATE TABLE data(episode_uuid uuid,lerobot_uuid uuid,lerobot_path text,in_lerobot_episode_id integer NOT NULL);
 CREATE TABLE status_statistic(register_finish bigint);
 INSERT INTO status_statistic VALUES (1);
 INSERT INTO step_key VALUES ('quality');

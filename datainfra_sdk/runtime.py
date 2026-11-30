@@ -222,7 +222,7 @@ class _VersionClient:
                     JOIN public.data d ON (d.lerobot_path,d.in_lerobot_episode_id)=(i.path,i.id)
                 """,
                         by_path,
-                        "(%s::int,%s::text,%s::bigint)",
+                        "(%s::int,%s::text,%s::int4)",
                     )
                 )
             if sorted(row[0] for row in targets) != list(range(len(outputs))):
