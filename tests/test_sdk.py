@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = """
 CREATE TABLE step_key(step_key text);
 CREATE TABLE version_info(version_key text,step_key text,version_no text,version_note text,
-                          created_data_columns text[],create_time timestamptz default now());
+                          created_data_columns jsonb NOT NULL DEFAULT '[]'::jsonb,create_time timestamptz default now());
 CREATE TABLE column_info(column_key text,column_name text,step_key text,version_no text,
                          column_note text,create_time timestamptz default now());
 CREATE TABLE status(lerobot_uuid uuid,lerobot_path text,dataset_name text,register_finish bool);

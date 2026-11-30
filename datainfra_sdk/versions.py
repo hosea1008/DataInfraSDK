@@ -1,3 +1,5 @@
+from psycopg2.extras import Json
+
 from .schema import I, S, check_schema, definitions
 
 
@@ -39,7 +41,7 @@ def apply(conn, v):
                 v.step_key,
                 v.version_no,
                 v.version_note,
-                [c.name for c in v.columns],
+                Json([c.name for c in v.columns]),
             ),
         )
         cur.executemany(
