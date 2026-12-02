@@ -174,7 +174,11 @@ class _VersionClient:
 
     def save_partial(self, episode, results):
         """Optional checkpoint for multi-stage processing. Complete later with submit()."""
-        self._write([(episode, results)], finish=False)
+        self.save_partial_many([(episode, results)])
+
+    def save_partial_many(self, items):
+        """Save (locator, results) pairs in one transaction, preserving completion state."""
+        self._write(items, finish=False)
 
     def _prepare(self, items):
         by_id, by_path, outputs = [], [], []

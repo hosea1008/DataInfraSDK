@@ -47,7 +47,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "{module.replace("_", "-")}"
-version = "0.1.0+{hashlib.sha256(version.dumps().encode()).hexdigest()[:12]}"
+version = "0.2.0+{hashlib.sha256(version.dumps().encode()).hexdigest()[:12]}"
 requires-python = ">=3.10"
 dependencies = ["psycopg2-binary>=2.9,<3"]
 

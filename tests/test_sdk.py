@@ -271,7 +271,40 @@ class PipelineTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 list(client.ready(["missing"]))
             client.save_partial(episodes[0], {"score": 3})
+            # Checkpoint all episodes in one batch, including both locator forms.
+            client.save_partial_many([])
+            client.save_partial_many(
+                (
+                    (ep if i % 2 == 0 else (path, i), {"tag": {"i": i}})
+                    for i, ep in enumerate(episodes)
+                )
+            )
+            self.assertEqual(client.pending_episodes(robot), episodes)
+            with client.readonly() as conn, conn.cursor() as cur:
+                cur.execute(
+                    'SELECT "s_quality_v_rc-1_c_tag" FROM data ORDER BY in_lerobot_episode_id'
+                )
+                self.assertEqual(
+                    [tag for (tag,) in cur], [{"i": i} for i in range(len(episodes))]
+                )
+                cur.execute('SELECT "s_quality_v_rc-1" FROM status')
+                self.assertEqual(cur.fetchall(), [(False,)])
+                cur.execute('SELECT "s_quality_v_rc-1" FROM status_statistic')
+                self.assertEqual(cur.fetchall(), [(0,)])
             client.submit((path, 0), {"tag": {"quality": True}})
+            client.save_partial_many(
+                [((path, 0), {"score": 3}), (episodes[1], {"score": 4})]
+            )
+            with self.assertRaises(ValueError):
+                client.save_partial_many(
+                    [(episodes[1], {"tag": None}), (episodes[0], {"score": -1})]
+                )
+            with client.readonly() as conn, conn.cursor() as cur:
+                cur.execute(
+                    'SELECT "s_quality_v_rc-1_c_tag" FROM data WHERE episode_uuid=%s',
+                    (episodes[1],),
+                )
+                self.assertEqual(cur.fetchone(), ({"i": 1},))
             client.submit(episodes[0], {"score": 3})
             client.submit(episodes[1])
             self.assertEqual(client.pending_episodes(robot), episodes[2:])
